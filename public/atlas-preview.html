@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATLAS — Preview Interactivo</title>
+<style>
+  :root {
+    --bg: #14171c; --panel: #1c2028; --border: #2c3340;
+    --accent: #73d9ff; --text: #e2e8f0; --muted: #94a3b8;
+    --warn-bg: #2e2414; --warn-border: #f2a633;
+  }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  .app { display: flex; flex: 1; overflow: hidden; }
+  .sidebar {
+    width: 290px; background: var(--panel); border-right: 1px solid var(--border);
+    padding: 16px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto;
+  }
+  .logo { font-size: 20px; font-weight: 700; color: var(--accent); }
+  .sub { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  label { font-size: 12px; color: var(--muted); }
+  select, input, textarea, button {
+    background: #111419; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px 10px; font-size: 13px; width: 100%;
+  }
+  button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+  button:hover { filter: brightness(1.15); }
+  .btn-primary { background: #1e4d6b; border-color: var(--accent); color: #fff; }
+  .btn-ok { background: #1c5e3a; border-color: #34d399; }
+  .btn-no { background: #6b2222; border-color: #f87171; }
+  .main { flex: 1; display: flex; flex-direction: column; padding: 14px; gap: 10px; overflow: hidden; }
+  .chat {
+    flex: 1; overflow-y: auto; background: #101318; border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .msg { line-height: 1.45; font-size: 14px; white-space: pre-wrap; word-break: break-word; }
+  .sender { font-weight: 700; margin-right: 6px; }
+  .confirm-box {
+    display: none; background: var(--warn-bg); border: 2px solid var(--warn-border);
+    border-radius: 8px; padding: 12px; flex-direction: column; gap: 8px;
+  }
+  .confirm-title { color: #ffd06b; font-weight: 700; font-size: 14px; }
+  .confirm-code {
+    background: #111; padding: 8px; border-radius: 6px; font-family: monospace;
+    font-size: 12px; max-height: 110px; overflow-y: auto; white-space: pre-wrap;
+  }
+  .confirm-btns { display: flex; gap: 10px; }
+  .input-row { display: flex; gap: 8px; }
+  .input-row textarea { flex: 1; height: 58px; resize: none; }
+  .input-row button { width: 100px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { width: auto; font-size: 11px; padding: 5px 8px; background: #232a36; }
+  @media (max-width: 720px) {
+    .app { flex-direction: column; }
+    .sidebar { width: 100%; max-height: 220px; border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">⚡ ATLAS PREVIEW</div>
+    <div class="sub">Simulador web antes de instalar en Godot. Las acciones de archivos y terminal son simuladas; esta página no accede a tu computador.</div>
+    <label>Modo / Proveedor:</label>
+    <select id="provider">
+      <option value="demo">Demo Simulado (Sin API Key)</option>
+      <option value="openai">OpenAI (Real)</option>
+      <option value="groq">Groq (Real)</option>
+      <option value="openrouter">OpenRouter (Real)</option>
+    </select>
+    <label>Modelo:</label>
+    <input id="model" value="atlas-demo-v1" />
+    <label>API Key (solo si usas modo Real):</label>
+    <input id="apikey" type="password" placeholder="sk-... / gsk_..." />
+    <label>Pruebas rápidas (clic para probar):</label>
+    <div class="chips">
+      <button class="chip" onclick="quickPrompt('Revisa mi proyecto de Godot en el escritorio')">📂 Revisar proyecto</button>
+      <button class="chip" onclick="quickPrompt('Quiero hacer un GTA 6 online yo solo en 1 semana')">🧠 Probar criterio</button>
+      <button class="chip" onclick="quickPrompt('Crea un script de movimiento en Godot')">🛠️ Crear archivo</button>
+    </div>
+    <div id="status" style="margin-top:auto;font-size:12px;color:#86efac;">Estado: Listo (Modo Demo)</div>
+  </aside>
+
+  <main class="main">
+    <div id="chat" class="chat"></div>
+
+    <div id="confirmBox" class="confirm-box">
+      <div id="confirmTitle" class="confirm-title"></div>
+      <div id="confirmCode" class="confirm-code"></div>
+      <div class="confirm-btns">
+        <button class="btn-ok" onclick="resolveConfirm(true)">✅ AUTORIZAR Y EJECUTAR</button>
+        <button class="btn-no" onclick="resolveConfirm(false)">❌ RECHAZAR</button>
+      </div>
+    </div>
+
+    <div class="input-row">
+      <textarea id="userInput" placeholder="Escribe una orden para Atlas..."></textarea>
+      <button class="btn-primary" onclick="send()">Enviar ➤</button>
+    </div>
+  </main>
+</div>
+
+<script>
+const vfs = {
+  "/Desktop/MiJuegoGodot/project.godot": 'config_version=5\n[application]\nconfig/name="MiJuegoGodot"',
+  "/Desktop/MiJuegoGodot/scripts/player.gd": "extends CharacterBody2D\n# TODO: falta implementar salto",
+  "/Desktop/notas_ideas.txt": "Idea 1: App de IA local\nIdea 2: Juego 2D"
+};
+
+let pendingAction = null;
+let realHistory = [];
+
+const chatEl = document.getElementById("chat");
+const confirmBox = document.getElementById("confirmBox");
+const statusEl = document.getElementById("status");
+const providerEl = document.getElementById("provider");
+const modelEl = document.getElementById("model");
+
+providerEl.addEventListener("change", () => {
+  const defaults = {
+    demo: "atlas-demo-v1",
+    openai: "gpt-4o-mini",
+    groq: "llama-3.3-70b-versatile",
+    openrouter: "openai/gpt-4o-mini"
+  };
+  modelEl.value = defaults[providerEl.value];
+  statusEl.textContent = "Estado: Listo (" + providerEl.options[providerEl.selectedIndex].text + ")";
+});
+
+function addMsg(sender, text, color) {
+  const div = document.createElement("div");
+  div.className = "msg";
+  const sp = document.createElement("span");
+  sp.className = "sender";
+  sp.style.color = color;
+  sp.textContent = `[${sender}]:`;
+  const body = document.createElement("span");
+  body.textContent = " " + text;
+  div.appendChild(sp);
+  div.appendChild(body);
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+function quickPrompt(txt) {
+  document.getElementById("userInput").value = txt;
+  send();
+}
+
+function askConfirmation(toolName, args, onDone) {
+  pendingAction = { toolName, args, onDone };
+  document.getElementById("confirmTitle").textContent =
+    `⚠️ [ACCIÓN SIMULADA] Atlas solicita ejecutar: ${toolName}`;
+  document.getElementById("confirmCode").textContent = JSON.stringify(args, null, 2);
+  confirmBox.style.display = "flex";
+  statusEl.textContent = "Estado: Esperando tu confirmación...";
+}
+
+function resolveConfirm(approved) {
+  if (!pendingAction) return;
+  const { toolName, args, onDone } = pendingAction;
+  pendingAction = null;
+  confirmBox.style.display = "none";
+
+  if (!approved) {
+    addMsg("SISTEMA", `Acción '${toolName}' rechazada por ti.`, "#fb923c");
+    statusEl.textContent = "Estado: Acción cancelada.";
+    onDone("ACCESO DENEGADO POR EL USUARIO.");
+    return;
+  }
+
+  let result = "";
+  if (toolName === "list_directory") {
+    const keys = Object.keys(vfs).filter(k => k.startsWith(args.path));
+    result = keys.length ? "Archivos encontrados:\n" + keys.join("\n") : "Carpeta vacía.";
+  } else if (toolName === "write_file") {
+    vfs[args.path] = args.content;
+    result = `Éxito: Guardado '${args.path}' (${args.content.length} caracteres).`;
+  } else if (toolName === "run_terminal_command") {
+    result = `Código de salida: 0\nSalida: Comando '${args.command}' ejecutado correctamente en entorno simulado.`;
+  } else {
+    result = "Acción completada.";
+  }
+  addMsg(`RESULTADO (${toolName})`, result, "#86efac");
+  statusEl.textContent = "Estado: Listo.";
+  onDone(result);
+}
+
+function send() {
+  const input = document.getElementById("userInput");
+  const txt = input.value.trim();
+  if (!txt || pendingAction) return;
+  input.value = "";
+  addMsg("TÚ", txt, "#f8fafc");
+
+  if (providerEl.value === "demo") {
+    runDemo(txt);
+  } else {
+    runRealApi(txt);
+  }
+}
+
+function runDemo(txt) {
+  const low = txt.toLowerCase();
+  statusEl.textContent = "Estado: Atlas pensando (Demo)...";
+  setTimeout(() => {
+    if (low.includes("gta") || low.includes("mmorpg") || low.includes("1 semana") || low.includes("solo")) {
+      addMsg("ATLAS",
+        "Voy a ser 100% honesto contigo, parce: hacer un juego estilo GTA 6 online tú solo en 1 semana es técnicamente inviable.\n\n" +
+        "¿Por qué? Requiere infraestructura de servidores, sincronización de red, cientos de assets 3D y física compleja. Si te digo que sí, te haría perder tiempo.\n\n" +
+        "Propuesta realista: empecemos en Godot con un prototipo 2D o 3D pequeño de 1 mapa y 1 vehículo local. Si quieres, reviso primero tu carpeta actual de Godot.",
+        "#73d9ff");
+      statusEl.textContent = "Estado: Listo.";
+      return;
+    }
+
+    if (low.includes("revisa") || low.includes("proyecto") || low.includes("carpeta") || low.includes("archivo")) {
+      addMsg("ATLAS", "Antes de tocar nada, voy a inspeccionar la carpeta de tu proyecto en el Escritorio para respetar su estructura.", "#73d9ff");
+      askConfirmation("list_directory", { path: "/Desktop/MiJuegoGodot" }, (res) => {
+        if (!res.startsWith("ACCESO DENEGADO")) {
+          addMsg("ATLAS", "Listo, ya vi tu proyecto. Tienes `project.godot` y `scripts/player.gd` (al que le falta el salto). ¿Quieres que te ayude a completarlo?", "#73d9ff");
+        } else {
+          addMsg("ATLAS", "Entendido, no toqué la carpeta. Dime qué otro directorio prefieres que revise.", "#73d9ff");
+        }
+      });
+      return;
+    }
+
+    if (low.includes("crea") || low.includes("script") || low.includes("movimiento")) {
+      addMsg("ATLAS", "Perfecto. Voy a crear un script limpio de movimiento 2D en tu proyecto de Godot. Confírmame si autorizas escribir el archivo:", "#73d9ff");
+      askConfirmation("write_file", {
+        path: "/Desktop/MiJuegoGodot/scripts/player.gd",
+        content: "extends CharacterBody2D\n\nconst SPEED = 300.0\nconst JUMP_VELOCITY = -400.0\n\nfunc _physics_process(delta):\n\tif not is_on_floor(): velocity += get_gravity() * delta\n\tif Input.is_action_just_pressed('ui_accept') and is_on_floor(): velocity.y = JUMP_VELOCITY\n\tvar dir = Input.get_axis('ui_left', 'ui_right')\n\tvelocity.x = dir * SPEED if dir else move_toward(velocity.x, 0, SPEED)\n\tmove_and_slide()"
+      }, (res) => {
+        if (!res.startsWith("ACCESO DENEGADO")) {
+          addMsg("ATLAS", "¡Hecho! El script quedó guardado y listo para usarse en Godot.", "#73d9ff");
+        }
+      });
+      return;
+    }
+
+    addMsg("ATLAS", "Entendido. Para avanzar con orden, voy a verificar el estado de tu carpeta de trabajo en la terminal simulada.", "#73d9ff");
+    askConfirmation("run_terminal_command", { command: "dir /Desktop/MiJuegoGodot" }, () => {
+      addMsg("ATLAS", "Verificación completa. Cuando instales la versión real en Godot 4, este mismo botón ejecutará comandos reales en tu Windows/Linux/Mac.", "#73d9ff");
+    });
+  }, 450);
+}
+
+async function runRealApi(txt) {
+  const key = document.getElementById("apikey").value.trim();
+  if (!key) {
+    addMsg("ERROR", "Pega una API Key o cambia al modo 'Demo Simulado'.", "#f87171");
+    return;
+  }
+  const urls = {
+    openai: "https://api.openai.com/v1/chat/completions",
+    groq: "https://api.groq.com/openai/v1/chat/completions",
+    openrouter: "https://openrouter.ai/api/v1/chat/completions"
+  };
+  if (realHistory.length === 0) {
+    realHistory.push({ role: "system", content: "Eres ATLAS, agente de PC honesto y directo. Usa herramientas para ver o editar archivos en /Desktop/MiJuegoGodot. Responde en español." });
+  }
+  realHistory.push({ role: "user", content: txt });
+  statusEl.textContent = "Estado: Consultando API real...";
+
+  try {
+    const resp = await fetch(urls[providerEl.value], {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+      body: JSON.stringify({
+        model: modelEl.value.trim(),
+        messages: realHistory,
+        tools: [{
+          type: "function",
+          function: {
+            name: "list_directory",
+            description: "Lista archivos en una carpeta virtual",
+            parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] }
+          }
+        }]
+      })
+    });
+    const data = await resp.json();
+    const msg = data.choices?.[0]?.message;
+    if (!msg) throw new Error(JSON.stringify(data));
+    realHistory.push(msg);
+    if (msg.content) addMsg("ATLAS", msg.content, "#73d9ff");
+    if (msg.tool_calls?.length) {
+      const tc = msg.tool_calls[0];
+      const args = JSON.parse(tc.function.arguments || "{}");
+      askConfirmation(tc.function.name, args, (res) => {
+        realHistory.push({ role: "tool", tool_call_id: tc.id, content: res });
+        addMsg("ATLAS", "Recibí el resultado de la herramienta: " + res, "#73d9ff");
+      });
+    }
+    statusEl.textContent = "Estado: Listo.";
+  } catch (e) {
+    addMsg("ERROR API", e.message, "#f87171");
+    statusEl.textContent = "Estado: Error.";
+  }
+}
+
+addMsg("ATLAS", "Hola, parce. Esta es la vista previa interactiva de Atlas.\nPrueba los botones rápidos de la izquierda o escríbeme algo para ver cómo pienso y cómo te pido confirmación antes de tocar cualquier archivo.", "#73d9ff");
+</script>
+</body>
+</html>
